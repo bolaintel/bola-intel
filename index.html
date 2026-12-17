@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
+<title>Bola Intel — Analisis Sepak Bola</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--card:#121d30;--line:#293850;--muted:#9fb0c8;--green:#50e3a4}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#0b1220,#101b2d);font:15px system-ui, sans-serif;color:#edf4ff}
+main{max-width:1000px;margin:auto;padding:18px}.hero,.card{background:#121d30;border:1px solid var(--line);border-radius:18px;padding:18px;margin:12px 0}
+h1{font-size:clamp(25px,6vw,38px);margin:5px 0}h2{font-size:20px;margin:0 0 12px}.muted,.small{color:var(--muted)}.pill{display:inline-block;border:1px solid #35604f;color:var(--green);padding:5px 9px;border-radius:99px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.match{padding:12px;border:1px solid var(--line);border-radius:12px;margin:9px 0}
+label{display:block;color:var(--muted);font-size:13px;margin:9px 0 5px}input,select,button{width:100%;border-radius:10px;border:1px solid #40516a;background:#0b1423;color:#fff;padding:12px;font:inherit}
+button{background:var(--green);color:#092017;border:0;font-weight:800;margin-top:12px;cursor:pointer}.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{background:#0b1423;padding:12px;border-radius:12px}.stat b{display:block;font-size:22px;color:var(--green)}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:9px 0}.warning{background:#3b2a13;border:1px solid #745022;padding:12px;border-radius:12px;color:#ffe0a1}.fine{font-size:12px;color:var(--muted);line-height:1.5}
+</style></head>
+<body><main>
+<section class="hero">
+<div class="pill">FOOTBALL ANALYTICS · BETA</div>
+<h1>⚽ BOLA INTEL</h1>
+<p class="muted">Dashboard prediksi statistik, model Poisson, analisis odds, dan parlay builder.</p>
+<div class="warning">{{ notice }}<br><br>Probabilitas adalah estimasi model, bukan jaminan hasil atau keuntungan.</div>
+</section>
+<section class="card">
+<h2>Jadwal pertandingan</h2>
+{% for m in matches %}
+<div class="match"><b>{{m.home}} vs {{m.away}}</b><div class="small">{{m.competition}} · {{m.date}}</div><div class="fine">{{m.source}}</div>
+<button onclick="useMatch('{{m.home|e}}','{{m.away|e}}',{{m.home_xg}},{{m.away_xg}})">Analisis pertandingan</button></div>
+{% endfor %}
+</section>
+<section class="card">
+<h2>Mesin prediksi Poisson</h2>
+<p class="fine">Masukkan estimasi expected goals (xG) masing-masing tim. API jadwal gratis tidak otomatis menyediakan xG aktual; jangan anggap angka bawaan sebagai data resmi.</p>
+<div class="grid">
+<div><label>Tim tuan rumah</label><input id="home" value="Tuan Rumah"></div>
+<div><label>Tim tandang</label><input id="away" value="Tim Tandang"></div>
+<div><label>Estimasi xG tuan rumah</label><input id="hx" type="number" min=".05" max="5" step=".05" value="1.4"></div>
+<div><label>Estimasi xG tim tandang</label><input id="ax" type="number" min=".05" max="5" step=".05" value="1.1"></div>
+</div>
+<h2 style="margin-top:18px">Odds desimal (opsional)</h2>
+<div class="grid">
+<div><label>Odds tuan rumah menang</label><input id="oh" type="number" step=".01" placeholder="2.10"></div>
+<div><label>Odds seri</label><input id="od" type="number" step=".01" placeholder="3.20"></div>
+<div><label>Odds tandang menang</label><input id="oa" type="number" step=".01" placeholder="3.50"></div>
+<div><label>Odds Over 2.5</label><input id="oo" type="number" step=".01" placeholder="1.90"></div>
+<div><label>Odds Under 2.5</label><input id="ou" type="number" step=".01" placeholder="1.90"></div>
+<div><label>Odds BTTS Ya</label><input id="ob" type="number" step=".01" placeholder="1.80"></div>
+</div>
+<button onclick="runPrediction()">Hitung probabilitas</button>
+<div id="results" style="display:none;margin-top:18px"></div>
+</section>
+<section class="card">
+<h2>Parlay builder</h2>
+<p class="fine">Pilih beberapa probabilitas dari analisis di atas. Kalkulasi mengasumsikan pilihan independen, sehingga bisa keliru jika pilihan saling berkaitan.</p>
+<div id="legs"></div>
+<div class="grid"><div><label>Stake simulasi (Rp)</label><input id="stake" type="number" min="0" value="10000"></div><div><label>Odds gabungan manual</label><input id="combo" type="number" min="1" step=".01" placeholder="contoh 4.20"></div></div>
+<button onclick="calcParlay()">Hitung parlay</button><div id="parlayResult"></div>
+</section>
+<p class="fine">Catatan: ini alat analisis, bukan saran taruhan. Model Poisson sederhana mengasumsikan gol kedua tim independen dan tidak otomatis memperhitungkan kartu merah, cedera, lineup, cuaca, atau korelasi. Jangan gunakan uang yang tidak siap hilang.</p>
+</main>
+<script>
+let last=null;
+function useMatch(h,a,hx,ax){document.getElementById('home').value=h;document.getElementById('away').value=a;document.getElementById('hx').value=hx;document.getElementById('ax').value=ax;window.scrollTo({top:document.body.scrollHeight/2,behavior:'smooth'});runPrediction()}
+const pct=x=>(100*x).toFixed(1)+'%';
+async function runPrediction(){
+ const odds={home_win:+document.getElementById('oh').value,draw:+document.getElementById('od').value,away_win:+document.getElementById('oa').value,over25:+document.getElementById('oo').value,under25:+document.getElementById('ou').value,btts_yes:+document.getElementById('ob').value};
+ const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({home_xg:document.getElementById('hx').value,away_xg:document.getElementById('ax').value,odds})});
+ const d=await r.json();if(!r.ok){alert(d.error||'Gagal menghitung');return}last=d;
+ const markets=[['1X2 · '+document.getElementById('home').value,d.home_win],['1X2 · Seri',d.draw],['1X2 · '+document.getElementById('away').value,d.away_win],['Over 2.5 gol',d.over25],['Under 2.5 gol',d.under25],['BTTS · Ya',d.btts_yes],['BTTS · Tidak',d.btts_no],['Double Chance 1X',d.double_chance['1X']],['Double Chance X2',d.double_chance['X2']],['Double Chance 12',d.double_chance['12']],['Asian Handicap tuan rumah -0.5',d.asian_home_minus_05]];
+ let html='<div class="stats"><div class="stat"><span class="small">Expected goals</span><b>'+d.home_xg+' — '+d.away_xg+'</b></div><div class="stat"><span class="small">Top skor</span><b>'+d.scores[0].score+'</b><span class="small">'+pct(d.scores[0].p)+'</span></div></div><h2 style="margin-top:18px">Probabilitas pasar</h2>';
+ markets.forEach((m,i)=>{html+='<div class="row"><span>'+m[0]+'</span><b>'+pct(m[1])+'</b></div>'});
+ html+='<h2 style="margin-top:18px">5 skor paling mungkin</h2>';d.scores.forEach(s=>html+='<div class="row"><span>'+s.score+'</span><b>'+pct(s.p)+'</b></div>');
+ html+='<h2 style="margin-top:18px">Value bet / expected value</h2><p class="fine">Edge = probabilitas model − probabilitas tersirat (1/odds). EV per unit = p × odds − 1. Estimasi tidak terkalibrasi bukan bukti keunggulan.</p>';
+ const vb=d.value_bets||{};if(!Object.keys(vb).length)html+='<p class="muted">Masukkan odds untuk melihat analisis.</p>';Object.entries(vb).forEach(([k,v])=>html+='<div class="row"><span>'+k+' · edge '+(v.edge*100).toFixed(1)+'%</span><b>EV '+(v.expected_value_per_unit*100).toFixed(1)+'%</b></div>');
+ document.getElementById('results').innerHTML=html;document.getElementById('results').style.display='block';
+ document.getElementById('legs').innerHTML=markets.map((m,i)=>'<label><input type="checkbox" class="leg" data-p="'+m[1]+'" style="width:auto;margin-right:8px">'+m[0]+' · '+pct(m[1])+'</label>').join('');
+}
+function calcParlay(){const legs=[...document.querySelectorAll('.leg:checked')];if(!legs.length){alert('Pilih minimal satu pilihan');return}
+const p=legs.reduce((a,x)=>a*Number(x.dataset.p),1),stake=Math.max(0,+document.getElementById('stake').value||0),odds=+document.getElementById('combo').value||null;
+document.getElementById('parlayResult').innerHTML='<div class="stats" style="margin-top:12px"><div class="stat"><span class="small">Peluang gabungan perkiraan</span><b>'+pct(p)+'</b></div><div class="stat"><span class="small">Payout kotor jika odds diisi</span><b>'+(odds?(stake*odds).toLocaleString('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}):'Isi odds')+'</b></div></div><p class="fine">Asumsi pilihan independen. Peluang gabungan bisa terlalu tinggi/rendah bila pasar atau pertandingan berkorelasi.</p>';
+}
+</script></body></html>
